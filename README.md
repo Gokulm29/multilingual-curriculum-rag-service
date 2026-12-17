@@ -63,6 +63,25 @@ Normalized E5 query/passage embeddings support multilingual dense search. Unicod
 
 The LLM receives selected textbook passages and instructions for age-appropriate, source-grounded answers. Responses are checked for structured format, valid citation IDs, language and mathematical formatting. Tamil mathematics prompts request given values, rule, calculation and answer. Optional semantic verification is disabled by default because additional calls caused rate-limit failures during testing. Citation validity is not proof of factual entailment. Tanglish normalization may itself consume tokens before retrieval.
 
+## Challenges faced and technical trade-offs
+
+The following decisions reflect issues encountered during development and testing, rather than proposed features. The priority was to preserve textbook meaning and avoid presenting uncertain extraction or retrieval results as reliable student answers.
+
+| Challenge faced | Solution implemented | Technical trade-off / remaining limitation |
+|---|---|---|
+| Tamil PDF text was not reliably extractable using native text alone. | Inspect native text and layout, and use Tesseract Tamil OCR when needed. | OCR improves access to scanned content but adds processing time and can misrecognize characters or reading order. |
+| Tamil Unicode and PDF control characters affected text quality. | Apply NFC normalization, remove unwanted control characters and check for corrupted text. | Conservative cleanup preserves meaningful script characters but cannot recover every incorrect glyph. |
+| Mathematical symbols and two-dimensional equations were difficult to recover from PDF text. | Generate symbol recovery and geometry-based equation reconstruction candidates for human review. | Avoiding automatic replacement reduces the risk of changing mathematical meaning, but requires manual verification and limits usable coverage. |
+| Automated quality checks could not establish that extracted passages matched the textbook exactly. | Separate development and verified indexes; require reviewed text and source metadata for student-facing retrieval. | All 47 pages were processed, but only 14 are manually verified. Reliability is prioritized over syllabus coverage. |
+| Fixed-size chunks can break poems, formulas and worked examples. | Use protected parent chunks, token-bounded child chunks and parent-context recovery after retrieval. | Larger context preserves meaning but increases token usage; cross-page reconstruction is not guaranteed. |
+| English, Tamil and code-mixed queries may use different wording from the source passage. | Combine multilingual E5 embeddings, Unicode-aware BM25, metadata filters, RRF and cross-encoder reranking. Normalize Tanglish queries where needed. | Additional retrieval and normalization stages cost time or tokens; relevant evidence may still be missed. |
+| Tanglish literature answers were sometimes unnatural or unfaithful to the source. | Compare direct generation with a two-stage English-to-Tanglish approach, then restore direct generation. | Both approaches yielded only 1/3 manually acceptable answers in a small comparison; two-stage generation consumed more tokens (13,399 versus 8,321). The language-quality issue remains open. |
+| A Tamil mathematics request failed language validation despite the need for symbolic calculations. | Refine the mathematics prompt and validation logic to support given values, rule, calculation and answer with LaTeX. | Strict validation helps prevent unsuitable responses but can reject usable answers. The targeted retest passed; the full suite was not rerun. |
+| Hosted inference rate limits affected additional semantic verification calls. | Use bounded retries, controlled errors and optional semantic verification, disabled by default. | Fewer model calls reduce quota pressure and latency, but citation and format checks alone cannot establish factual entailment. |
+| Cold model loading and simultaneous requests strained local resources. | Persist model caches and Qdrant data, offload blocking work and use a bounded single-worker concurrency gate. | Resource protection limits throughput; first requests may be slow and overloaded requests may return HTTP 503. Production-scale capacity remains untested. |
+
+These trade-offs are intentional prototype decisions. Further improvements should prioritize manual evidence coverage, Tamil/Tanglish answer quality, confirmed retrieval labels and repeatable end-to-end testing before production scaling.
+
 ## Run locally
 
 ### Prerequisites
