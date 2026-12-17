@@ -1,0 +1,63 @@
+
+services:
+
+  qdrant:
+    image: qdrant/qdrant:v1.15.4
+    container_name: curriculum-rag-qdrant
+    restart: unless-stopped
+
+    ports:
+      - "127.0.0.1:6335:6333"
+      - "127.0.0.1:6336:6334"
+
+    volumes:
+      - qdrant_storage:/qdrant/storage
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    image: curriculum-rag-api:1.0
+    container_name: curriculum-rag-api
+    restart: unless-stopped
+
+    depends_on:
+      - qdrant
+
+    env_file:
+      - .env
+
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      HF_HOME: /app/model_cache
+      PYTHONUTF8: "1"
+      TOKENIZERS_PARALLELISM: "false"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+
+    ports:
+      - "127.0.0.1:8000:8000"
+
+    volumes:
+      - ./data/raw:/app/data/raw:ro
+      - ./data/processed:/app/data/processed
+      - model_cache:/app/model_cache
+
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - --fail
+        - --silent
+        - http://127.0.0.1:8000/health
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+      retries: 3
+
+    stop_grace_period: 30s
+
+volumes:
+  qdrant_storage:
+  model_cache:
