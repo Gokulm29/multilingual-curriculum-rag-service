@@ -4,30 +4,53 @@
 
 A containerized retrieval-augmented generation (RAG) service for Tamil Nadu State Board Class 10 sample textbook chapters. Developed for the Blended Pedagogy Junior Generative AI Engineer assessment. The service answers English, Tamil and code-mixed Tanglish questions using reviewed curriculum evidence, textbook citations and mathematical notation. EduNex provides an optional Streamlit interface; the FastAPI service is independently usable.
 
-## Architecture
+## Architecture diagram
+
+The system separates document preparation from student-facing retrieval. Only the verified collection is eligible for chat.
 
 ```mermaid
-flowchart TD
-    UI[EduNex Streamlit or REST client] --> API[FastAPI validation and bounded request queue]
-    API -->|POST /ingest admin only| ING[Layout-aware PDF extraction and OCR]
-    PDF[Original PDFs and reviewed page records] --> ING
-    ING --> CLEAN[Unicode cleanup and equation candidates]
-    CLEAN --> CH[Semantic parent chunks and token-bounded children]
-    CH --> EMB[Multilingual E5 embeddings]
-    EMB --> DB[(Qdrant development and verified aliases)]
-    API -->|POST /chat| N[Language detection and Tanglish query normalization]
-    N --> H[Dense search and BM25 with metadata filters]
-    DB --> H
-    H --> R[RRF fusion and multilingual cross-encoder reranking]
-    R --> P[Parent context recovery and relevance gate]
-    P -->|Insufficient evidence| F[Refusal]
-    P -->|Verified evidence| L[GPT-OSS 120B via Groq]
-    L --> V[Structured response, language, math and citation validation]
-    V --> O[Answer or controlled error]
-    F --> API
-    O --> API
-    API --> UI
+flowchart TB
+    subgraph ING["01 · Ingestion and evidence preparation"]
+        direction TB
+        PDF["Class 10 PDFs · English / Tamil / Maths"] --> OCR["Layout extraction · PyMuPDF + Tesseract"]
+        OCR --> QC["Unicode cleanup · Math candidates · Quality checks"]
+        QC --> REVIEW["Manual review records + metadata"]
+        QC --> CH["Semantic parent chunks + token-bounded children"]
+        REVIEW --> CH
+        CH --> EMB["Multilingual E5 · 384 dimensions"]
+        EMB --> DEV[("Development · 108 vectors")]
+        EMB -->|Verified records only| VER[("Verified · 36 vectors")]
+    end
+    subgraph CHAT["02 · Student query and grounded answer"]
+        direction TB
+        UI["EduNex Streamlit / REST client"] --> API["FastAPI · Validation + concurrency gate"]
+        API -->|POST /chat| N["Language detection · Tanglish normalization"]
+        N --> D["Dense search"] & B["BM25 sparse search"]
+        VER --> D & B
+        D & B --> R["Metadata filters · RRF fusion · Cross-encoder"]
+        R --> G{"Parent context + relevance gate"}
+        G -->|Insufficient evidence| F["Safe refusal"]
+        G -->|Verified evidence| L["GPT-OSS 120B via Groq"]
+        L --> V["Language · Math · Citation validation"]
+        V --> O["Grounded answer or controlled error"]
+        F & O --> RESP["API response · Sources · Latency · Tokens"]
+    end
+    API -. "Admin POST /ingest" .-> OCR
+    classDef input fill:#DBEAFE,stroke:#2563EB,color:#172554,stroke-width:2px;
+    classDef process fill:#EDE9FE,stroke:#7C3AED,color:#2E1065,stroke-width:2px;
+    classDef review fill:#FEF3C7,stroke:#D97706,color:#451A03,stroke-width:2px;
+    classDef verified fill:#D1FAE5,stroke:#059669,color:#064E3B,stroke-width:2px;
+    classDef neutral fill:#E2E8F0,stroke:#64748B,color:#0F172A;
+    classDef refusal fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D;
+    class PDF,UI,API,N input;
+    class OCR,CH,EMB,D,B,R,L process;
+    class QC,REVIEW,G,V review;
+    class VER,O,RESP verified;
+    class DEV neutral;
+    class F refusal;
 ```
+
+**Color key:** Blue — entry points; purple — processing and AI; amber — quality gates; green — verified evidence and responses; gray — development data; red — refusal.
 
 ## Technology stack
 
@@ -46,16 +69,25 @@ Extraction and retrieval run locally using open-source tools and publicly availa
 
 ## Dataset and evidence policy
 
-The supplied sample chapters, not the full Class 10 syllabus, form the dataset.
+The supplied sample chapters, not the full Class 10 syllabus, form the dataset. Automated processing covers all pages; human review is a separate evidence eligibility gate.
 
-| Subject | PDF pages | Manually reviewed pages |
-|---|---:|---:|
-| English | 19 | 11 |
-| Tamil | 13 | 2 |
-| Tamil-medium mathematics | 15 | 1 |
-| Total | 47 | 14 |
+| Subject | PDF pages | Automatically processed | Manually verified | Pending manual review |
+|---|---:|---:|---:|---:|
+| English | 19 | 19 | 11 | 8 |
+| Tamil | 13 | 13 | 2 | 11 |
+| Tamil-medium mathematics | 15 | 15 | 1 | 14 |
+| **Total** | **47** | **47** | **14** | **33** |
 
-The development index contains 108 child vectors; the verified index contains 36. The remaining 33 pages are pending review. Chat uses verified evidence only; development indexing does not imply answer eligibility.
+### Automated processing and validation
+
+All 47 pages underwent the automated pipeline: layout-aware extraction and OCR, Unicode cleanup and corruption checks, mathematical symbol and equation candidate analysis, quality and metadata validation, semantic chunking and token-limit checks. Automated checks identify potential issues; they do not certify factual accuracy or replace manual comparison with the source.
+
+| Index | Child vectors | Purpose |
+|---|---:|---|
+| Development | 108 | Extraction analysis and retrieval experimentation |
+| Verified | 36 | Student-facing grounded answers |
+
+The remaining 33 pages are pending manual review, not unprocessed. Chat uses verified evidence only; development indexing does not imply answer eligibility.
 
 ### Extraction and chunking
 
@@ -160,6 +192,21 @@ docker-compose.yml
 
 ## Evaluation and reproducibility
 
+### Automated checks and observed testing
+
+| Check | Observed result |
+|---|---|
+| Document processing | 47/47 pages processed |
+| Retrieval evaluation | 12/12 executed; 10 expected acceptances and 2 expected rejections |
+| Historical answer evaluation | 11/12 functional successes (91.67%) |
+| Citation metadata and token tracking | 9/9 answered cases passed |
+| Qdrant outage and recovery | Controlled failure and successful recovery |
+| Concurrency smoke test | 4 normal responses and 1 HTTP 503 across 5 simultaneous requests |
+
+These are historical automated evaluation and operational test results, not a claim of full semantic accuracy or production-scale capacity. Diagnostic scripts are standalone modules rather than a comprehensive pytest suite.
+
+### Historical answer evaluation
+
 The historical 12-query answer evaluation (before the final Tamil mathematics validator patch) recorded **11/12 functional successes (91.67%)**, including 9/10 in-scope answers and 2/2 expected refusals. The 9 answered cases passed citation metadata and token tracking checks. Total token consumption was 23,052 including the failed request; mean client latency was approximately 4.00 seconds, including the initial cold request. Requests were paced 60 seconds apart; this is not a throughput benchmark or semantic accuracy score.
 
 | Representative query | Expected behavior | Observed testing |
@@ -200,16 +247,36 @@ Other diagnostic modules cover extraction, extraction quality, LLM connectivity 
 The current deployment is a single-worker CPU prototype. The following is a proposed production architecture, not implemented capacity or measured performance.
 
 ```mermaid
-flowchart LR
-    U[Students] --> G[API gateway and rate limits]
-    G --> A[Horizontal stateless API replicas]
-    A --> C[(Redis cache)]
-    A --> E[Shared batched embedding and reranking workers]
-    E --> Q[(Replicated Qdrant cluster)]
-    A --> L[Quota-aware inference queue and model pool]
-    I[Background ingestion workers and distributed lock] --> Q
-    A --> M[Metrics, traces and alerts]
-    L --> M
+flowchart TB
+    U["10,000+ concurrent students · Design target"] --> GW["API gateway · Auth · Rate limits · Load balancing"]
+    subgraph API["Horizontally scaled serving layer"]
+        A1["FastAPI replica 1"]
+        A2["FastAPI replica 2"]
+        A3["FastAPI replica N"]
+    end
+    GW --> A1 & A2 & A3
+    A1 & A2 & A3 --> C[("Redis · Versioned cache")]
+    A1 & A2 & A3 --> R["Shared embedding + reranking workers"]
+    R <--> Q[("Replicated Qdrant · Dense + sparse indexes")]
+    A1 & A2 & A3 --> J["Bounded inference queue · Backpressure"]
+    J --> L["Open-weight inference pool · Batching + quotas"]
+    subgraph OFF["Independent ingestion plane"]
+        I["Background ingestion workers"] --> LOCK["Distributed lock · Validate + promote"]
+    end
+    LOCK --> Q
+    API -.-> M["Metrics · Traces · Alerts · Autoscaling"]
+    R -.-> M
+    L -.-> M
+    classDef entry fill:#DBEAFE,stroke:#2563EB,color:#172554,stroke-width:2px;
+    classDef compute fill:#EDE9FE,stroke:#7C3AED,color:#2E1065,stroke-width:2px;
+    classDef store fill:#D1FAE5,stroke:#059669,color:#064E3B,stroke-width:2px;
+    classDef control fill:#FEF3C7,stroke:#D97706,color:#451A03,stroke-width:2px;
+    classDef ops fill:#CFFAFE,stroke:#0891B2,color:#164E63,stroke-width:2px;
+    class U,GW entry;
+    class A1,A2,A3,R,L compute;
+    class C,Q store;
+    class J,LOCK control;
+    class I,M ops;
 ```
 
 Separate ingestion from serving; use a distributed lock and atomic index promotion. Cache normalized queries, embeddings and verified retrieval results keyed by corpus version and language. Batch CPU/GPU model work and cap queues with timeouts and backpressure. Replace process-local BM25 scanning with a scalable sparse index. Apply per-user rate limits, authentication and quotas. Use shared observability, readiness probes, rolling deployment and autoscaling based on queue depth and measured latency. Benchmark realistic language/subject mixes, cold/warm cache, p50/p95/p99 latency, errors and provider quotas before sizing.
