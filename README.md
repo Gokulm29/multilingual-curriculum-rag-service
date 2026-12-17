@@ -4,30 +4,13 @@
 
 A containerized retrieval-augmented generation (RAG) service for Tamil Nadu State Board Class 10 sample textbook chapters. Developed for the Blended Pedagogy Junior Generative AI Engineer assessment. The service answers English, Tamil and code-mixed Tanglish questions using reviewed curriculum evidence, textbook citations and mathematical notation. EduNex provides an optional Streamlit interface; the FastAPI service is independently usable.
 
-## Architecture
+## Architecture diagram
 
-```mermaid
-flowchart TD
-    UI[EduNex Streamlit or REST client] --> API[FastAPI validation and bounded request queue]
-    API -->|POST /ingest admin only| ING[Layout-aware PDF extraction and OCR]
-    PDF[Original PDFs and reviewed page records] --> ING
-    ING --> CLEAN[Unicode cleanup and equation candidates]
-    CLEAN --> CH[Semantic parent chunks and token-bounded children]
-    CH --> EMB[Multilingual E5 embeddings]
-    EMB --> DB[(Qdrant development and verified aliases)]
-    API -->|POST /chat| N[Language detection and Tanglish query normalization]
-    N --> H[Dense search and BM25 with metadata filters]
-    DB --> H
-    H --> R[RRF fusion and multilingual cross-encoder reranking]
-    R --> P[Parent context recovery and relevance gate]
-    P -->|Insufficient evidence| F[Refusal]
-    P -->|Verified evidence| L[GPT-OSS 120B via Groq]
-    L --> V[Structured response, language, math and citation validation]
-    V --> O[Answer or controlled error]
-    F --> API
-    O --> API
-    API --> UI
-```
+The system separates document preparation from student-facing retrieval. Only the verified collection is eligible for chat.
+
+![EduNex system architecture](docs/images/system-architecture.webp)
+
+The illustration is a simplified overview. In the actual implementation, manual review determines which pages enter the verified index, insufficient evidence triggers refusal, and the API uses a bounded concurrency gate rather than per-user rate limiting. The 10,000+ student capacity is a future design target.
 
 ## Technology stack
 
@@ -46,16 +29,25 @@ Extraction and retrieval run locally using open-source tools and publicly availa
 
 ## Dataset and evidence policy
 
-The supplied sample chapters, not the full Class 10 syllabus, form the dataset.
+The supplied sample chapters, not the full Class 10 syllabus, form the dataset. Automated processing covers all pages; human review is a separate evidence eligibility gate.
 
-| Subject | PDF pages | Manually reviewed pages |
-|---|---:|---:|
-| English | 19 | 11 |
-| Tamil | 13 | 2 |
-| Tamil-medium mathematics | 15 | 1 |
-| Total | 47 | 14 |
+| Subject | PDF pages | Automatically processed | Manually verified | Pending manual review |
+|---|---:|---:|---:|---:|
+| English | 19 | 19 | 11 | 8 |
+| Tamil | 13 | 13 | 2 | 11 |
+| Tamil-medium mathematics | 15 | 15 | 1 | 14 |
+| **Total** | **47** | **47** | **14** | **33** |
 
-The development index contains 108 child vectors; the verified index contains 36. The remaining 33 pages are pending review. Chat uses verified evidence only; development indexing does not imply answer eligibility.
+### Automated processing and validation
+
+All 47 pages underwent the automated pipeline: layout-aware extraction and OCR, Unicode cleanup and corruption checks, mathematical symbol and equation candidate analysis, quality and metadata validation, semantic chunking and token-limit checks. Automated checks identify potential issues; they do not certify factual accuracy or replace manual comparison with the source.
+
+| Index | Child vectors | Purpose |
+|---|---:|---|
+| Development | 108 | Extraction analysis and retrieval experimentation |
+| Verified | 36 | Student-facing grounded answers |
+
+The remaining 33 pages are pending manual review, not unprocessed. Chat uses verified evidence only; development indexing does not imply answer eligibility.
 
 ### Extraction and chunking
 
@@ -160,6 +152,21 @@ docker-compose.yml
 
 ## Evaluation and reproducibility
 
+### Automated checks and observed testing
+
+| Check | Observed result |
+|---|---|
+| Document processing | 47/47 pages processed |
+| Retrieval evaluation | 12/12 executed; 10 expected acceptances and 2 expected rejections |
+| Historical answer evaluation | 11/12 functional successes (91.67%) |
+| Citation metadata and token tracking | 9/9 answered cases passed |
+| Qdrant outage and recovery | Controlled failure and successful recovery |
+| Concurrency smoke test | 4 normal responses and 1 HTTP 503 across 5 simultaneous requests |
+
+These are historical automated evaluation and operational test results, not a claim of full semantic accuracy or production-scale capacity. Diagnostic scripts are standalone modules rather than a comprehensive pytest suite.
+
+### Historical answer evaluation
+
 The historical 12-query answer evaluation (before the final Tamil mathematics validator patch) recorded **11/12 functional successes (91.67%)**, including 9/10 in-scope answers and 2/2 expected refusals. The 9 answered cases passed citation metadata and token tracking checks. Total token consumption was 23,052 including the failed request; mean client latency was approximately 4.00 seconds, including the initial cold request. Requests were paced 60 seconds apart; this is not a throughput benchmark or semantic accuracy score.
 
 | Representative query | Expected behavior | Observed testing |
@@ -195,26 +202,51 @@ python -m tests.test_reranking
 
 Other diagnostic modules cover extraction, extraction quality, LLM connectivity and RAG. Some write local reports or require live provider access. These are standalone scripts, not a comprehensive automated pytest suite. After relocation, compilation and metadata execution were verified; the other seven scripts were not rerun. Historical evaluation reports contain textbook excerpts and should be shared privately if authorized.
 
-## Scaling design: 10,000+ concurrent students
+## Proposed scaling architecture: 10,000+ concurrent students
 
-The current deployment is a single-worker CPU prototype. The following is a proposed production architecture, not implemented capacity or measured performance.
+The current service runs with a single API worker, CPU-based retrieval models and hosted Groq generation. It is a working prototype, not a deployment tested with 10,000 students. The following design explains how it could be extended for production.
 
-```mermaid
-flowchart LR
-    U[Students] --> G[API gateway and rate limits]
-    G --> A[Horizontal stateless API replicas]
-    A --> C[(Redis cache)]
-    A --> E[Shared batched embedding and reranking workers]
-    E --> Q[(Replicated Qdrant cluster)]
-    A --> L[Quota-aware inference queue and model pool]
-    I[Background ingestion workers and distributed lock] --> Q
-    A --> M[Metrics, traces and alerts]
-    L --> M
-```
+![Proposed scaling architecture](docs/images/proposed-scaling-architecture.webp)
 
-Separate ingestion from serving; use a distributed lock and atomic index promotion. Cache normalized queries, embeddings and verified retrieval results keyed by corpus version and language. Batch CPU/GPU model work and cap queues with timeouts and backpressure. Replace process-local BM25 scanning with a scalable sparse index. Apply per-user rate limits, authentication and quotas. Use shared observability, readiness probes, rolling deployment and autoscaling based on queue depth and measured latency. Benchmark realistic language/subject mixes, cold/warm cache, p50/p95/p99 latency, errors and provider quotas before sizing.
+> **Diagram clarification:** Kubernetes, Redis-style caching, replicated Qdrant, distributed sparse search, CDN/WAF and centralized monitoring are proposed enhancements. The current extraction pipeline uses native PDF extraction and Tesseract OCR, not a VLM. CPU/GPU batching and replicated inference are future options, subject to hosting capabilities; Groq batching is not implemented. Student responses must follow retrieval, relevance gating, generation and validation, not bypass them. Atomic Qdrant alias promotion is already implemented locally; distributed locking is not.
 
-For illustration, 10,000 active students submitting one question per minute imply about 167 requests/s on average, not 10,000 simultaneous model calls. At a hypothetical 3-second mean service time, Little's law gives about 500 in-flight requests at that rate. Peak bursts, token throughput and external provider limits must be measured separately. Free inference quotas cannot be assumed sufficient.
+### How the system would handle more students
+
+| Scaling strategy | How it works and why it helps |
+|---|---|
+| Load balancing and API replicas | A gateway distributes student requests across multiple FastAPI instances instead of sending all traffic to one worker. Kubernetes is one possible way to add or remove replicas as demand changes. |
+| Separate ingestion and chat | Textbook extraction and indexing run in background workers so they do not compete directly with student chat requests. A distributed lock prevents conflicting index updates. Build and validate a new index before atomically switching the active version, keeping the old index available until the new one is ready. |
+| Shared caching | Reuse normalized queries, embeddings and verified retrieval results for repeated questions. Cache keys include corpus version, language and relevant filters so results from an old textbook version or another subject are not reused incorrectly. |
+| Efficient retrieval | Share embedding and reranking workers, batch compatible CPU/GPU operations and replace process-local BM25 scanning with a scalable sparse index. Replicate Qdrant for availability and distribute retrieval workload where appropriate. |
+| Controlled inference | Use a bounded inference queue, timeouts and backpressure to prevent overload. Batch inference where the serving platform supports it, and respect model-provider request and token quotas. |
+| Fair access | Authenticate students and apply per-user rate limits and usage quotas so one user cannot consume all available capacity. |
+| Reliable deployment | Collect shared logs, metrics and traces; use readiness probes and rolling deployments. Autoscale based on queue depth, measured latency and resource utilization. |
+
+### Capacity estimation — a simple example
+
+Being online at the same time does not mean every student submits a question at the same instant. Consider the following illustrative workload:
+
+| Assumption or calculation | Value |
+|---|---:|
+| Active students | 10,000 |
+| Questions per student | 1 per minute |
+| Average incoming request rate | 10,000 / 60 = approximately 167 requests/second |
+| Hypothetical mean time in the system | 3 seconds |
+| Estimated average in-flight requests (Little's law) | 166.67 × 3 = approximately 500 |
+
+In this example, the system would receive around 167 requests every second on average and have around 500 requests in progress, including waiting and processing if the assumed time includes both. This is a planning calculation under steady-state assumptions, not a measured throughput result or a required number of model workers. Sudden traffic bursts may be much higher.
+
+### Latency and performance validation
+
+Before deciding how many servers or inference workers are needed, benchmark realistic English, Tamil and Tanglish questions across subjects, including mathematics. Compare cold and warm model/cache conditions and record:
+
+- p50 (median), p95 and p99 end-to-end latency, plus retrieval and generation timings.
+- Request throughput, queue depth, error rates and resource usage.
+- Model token throughput, provider quotas and behavior during peak traffic bursts.
+
+Use these measurements to size replicas, tune batching and queues, and set autoscaling thresholds. Free hosted inference quotas cannot be assumed sufficient for this workload. No production latency or availability guarantee is claimed.
+
+**Status:** Conceptual production design — not implemented or load-tested at this scale. The existing five-request concurrency smoke test is not evidence of 10,000-student capacity.
 
 ## Limitations and security
 
