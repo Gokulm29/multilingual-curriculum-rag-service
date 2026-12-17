@@ -27,8 +27,7 @@ from retrieval.vector_store import (
     create_collection,
     index_chunks,
     get_collection_count,
-    DEVELOPMENT_COLLECTION,
-    VERIFIED_COLLECTION,
+    CURRICULUM_COLLECTION,
 )
 
 from retrieval.sparse_retriever import (
@@ -546,64 +545,20 @@ def get_alias_mapping():
     }
 
 
-def activate_collections(
-    development_stage,
-    verified_stage,
-):
-
+def activate_collection(stage):
     client = get_qdrant_client()
-
-    aliases = get_alias_mapping()
-
-    mapping = {
-        DEVELOPMENT_COLLECTION: development_stage,
-        VERIFIED_COLLECTION: verified_stage,
-    }
-
-    operations = []
-
-    for alias, collection in mapping.items():
-
-        if alias not in aliases:
-            raise RuntimeError(
-                f"Active alias missing: {alias}"
-            )
-
-        operations.append(
-            models.DeleteAliasOperation(
-                delete_alias=models.DeleteAlias(
-                    alias_name=alias,
-                )
-            )
-        )
-
-        operations.append(
-            models.CreateAliasOperation(
-                create_alias=models.CreateAlias(
-                    collection_name=collection,
-                    alias_name=alias,
-                )
-            )
-        )
-
+    alias = CURRICULUM_COLLECTION
+    if alias not in get_alias_mapping():
+        raise RuntimeError(f"Active alias missing: {alias}")
     try:
-
-        client.update_collection_aliases(
-            change_aliases_operations=operations
-        )
-
+        client.update_collection_aliases(change_aliases_operations=[
+            models.DeleteAliasOperation(delete_alias=models.DeleteAlias(alias_name=alias)),
+            models.CreateAliasOperation(create_alias=models.CreateAlias(collection_name=stage, alias_name=alias)),
+        ])
     finally:
-
         clear_sparse_cache()
-
-    current_aliases = get_alias_mapping()
-
-    for alias, collection in mapping.items():
-
-        if current_aliases.get(alias) != collection:
-            raise RuntimeError(
-                "Alias activation verification failed"
-            )
+    if get_alias_mapping().get(alias) != stage:
+        raise RuntimeError("Alias activation verification failed")
 
 
 def cleanup_failed_collections(collections):
@@ -648,87 +603,22 @@ def run_ingestion_service():
     client = get_qdrant_client()
     client.get_collections()
 
-    aliases = get_alias_mapping()
-
-    if (
-        DEVELOPMENT_COLLECTION not in aliases
-        or VERIFIED_COLLECTION not in aliases
-    ):
-        raise RuntimeError(
-            "Active Qdrant aliases are missing"
-        )
+    if CURRICULUM_COLLECTION not in get_alias_mapping():
+        raise RuntimeError("Active Qdrant alias is missing")
 
     ingestion_id = uuid.uuid4().hex[:12]
-
-    development_stage = (
-        f"curriculum_dev_{ingestion_id}"
-    )
-
-    verified_stage = (
-        f"curriculum_verified_{ingestion_id}"
-    )
-
-    staging_collections = [
-        development_stage,
-        verified_stage,
-    ]
+    stage = f"curriculum_data_{ingestion_id}"
+    staging_collections = [stage]
 
     try:
-
-        with tempfile.TemporaryDirectory(
-            prefix="curriculum_ingest_"
-        ) as directory:
-
-            work_dir = Path(directory)
-
-            dataset = build_datasets(work_dir)
-
-            development_chunks = dataset[
-                "development_chunks"
-            ]
-
-            verified_chunks = dataset[
-                "verified_chunks"
-            ]
-
-            logger.info(
-                "Creating staging collections"
-            )
-
-            create_collection(development_stage)
-            create_collection(verified_stage)
-
-            index_chunks(
-                development_stage,
-                development_chunks,
-            )
-
-            index_chunks(
-                verified_stage,
-                verified_chunks,
-            )
-
-            development_count = get_collection_count(
-                development_stage
-            )
-
-            verified_count = get_collection_count(
-                verified_stage
-            )
-
-            if development_count != len(
-                development_chunks
-            ):
-                raise RuntimeError(
-                    "Development vector count mismatch"
-                )
-
-            if verified_count != len(
-                verified_chunks
-            ):
-                raise RuntimeError(
-                    "Verified vector count mismatch"
-                )
+        with tempfile.TemporaryDirectory(prefix="curriculum_ingest_") as directory:
+            dataset = build_datasets(Path(directory))
+            chunks = dataset["development_chunks"]
+            create_collection(stage)
+            index_chunks(stage, chunks)
+            total_count = get_collection_count(stage)
+            if total_count != len(chunks):
+                raise RuntimeError("Vector count mismatch")
 
             verified_filter = models.Filter(
                 must=[
@@ -748,40 +638,48 @@ def run_ingestion_service():
             )
 
             verified_valid_count = client.count(
-                collection_name=verified_stage,
+                collection_name=stage,
                 count_filter=verified_filter,
                 exact=True,
             ).count
 
-            if verified_valid_count != verified_count:
+            if verified_valid_count != len(dataset["verified_chunks"]):
                 raise RuntimeError(
-                    "Unverified vectors detected"
+                    "Verified metadata count mismatch"
                 )
 
             verify_source_integrity()
 
-            activate_collections(
-                development_stage,
-                verified_stage,
-            )
+            activate_collection(stage)
+
+            # Remove only the unused, empty bootstrap collection.
+            bootstrap_collection = "curriculum_bootstrap_data"
+            try:
+                active_collections = set(get_alias_mapping().values())
+                if (
+                    bootstrap_collection not in active_collections
+                    and client.collection_exists(bootstrap_collection)
+                    and get_collection_count(bootstrap_collection) == 0
+                ):
+                    client.delete_collection(
+                        collection_name=bootstrap_collection
+                    )
+                    logger.info(
+                        "Removed empty bootstrap collection: %s",
+                        bootstrap_collection,
+                    )
+            except Exception:
+                logger.exception(
+                    "Empty bootstrap collection cleanup failed"
+                )
 
             report = {
                 "status": "success",
                 "ingestion_id": ingestion_id,
-                "total_pages": len(
-                    dataset["development_pages"]
-                ),
-                "verified_pages": len(
-                    dataset["verified_pages"]
-                ),
-                "development_vectors":
-                    development_count,
-                "verified_vectors":
-                    verified_count,
-                "development_collection":
-                    development_stage,
-                "verified_collection":
-                    verified_stage,
+                "total_pages": len(dataset["development_pages"]),
+                "verified_pages": len(dataset["verified_pages"]),
+                "total_vectors": total_count,
+                "collection": CURRICULUM_COLLECTION,
                 "processing_time_seconds": round(
                     time.perf_counter() - started_at,
                     4,

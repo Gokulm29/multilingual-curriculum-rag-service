@@ -149,9 +149,7 @@ class HealthResponse(BaseModel):
 
     qdrant_connected: bool
 
-    development_vectors: int = 0
-
-    verified_vectors: int = 0
+    total_vectors: int = 0
 
     external_inference_enabled: bool
 
@@ -172,12 +170,8 @@ class IngestResponse(BaseModel):
 
     verified_pages: int = Field(ge=0)
 
-    development_vectors: int = Field(ge=0)
+    total_vectors: int = Field(ge=0)
 
-    verified_vectors: int = Field(ge=0)
-
-    development_collection: str
-
-    verified_collection: str
+    collection: str
 
     processing_time_seconds: float = Field(ge=0)

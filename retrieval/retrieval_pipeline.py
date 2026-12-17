@@ -11,8 +11,7 @@ from retrieval.reranker import (
 )
 
 from retrieval.vector_store import (
-    DEVELOPMENT_COLLECTION,
-    VERIFIED_COLLECTION,
+    CURRICULUM_COLLECTION,
 )
 
 
@@ -26,7 +25,7 @@ def retrieve_context(
     subject=None,
     medium=None,
     chapter=None,
-    verified_only=True,
+    verified_only=False,
     candidate_k=DEFAULT_CANDIDATE_K,
     top_k=DEFAULT_CONTEXT_K,
 ):
@@ -45,11 +44,7 @@ def retrieve_context(
 
     started_at = time.perf_counter()
 
-    collection_name = (
-        VERIFIED_COLLECTION
-        if verified_only
-        else DEVELOPMENT_COLLECTION
-    )
+    collection_name = CURRICULUM_COLLECTION
 
     hybrid_response = hybrid_search(
         query=query,

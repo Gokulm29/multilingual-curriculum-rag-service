@@ -99,7 +99,7 @@ def validate_chunks(
 
         metadata = child["metadata"]
 
-        if verified_only:
+        if verified_only or metadata.get("accuracy_verified") is True:
 
             if metadata.get("accuracy_verified") is not True:
                 raise RuntimeError(
@@ -157,122 +157,21 @@ def main():
     print("UNIFIED SEMANTIC AND TOKEN-AWARE CHUNKING")
     print("=" * 70)
 
-    development_pages = load_unified_dataset(
-        verified_only=False
-    )
-
-    verified_pages = load_unified_dataset(
-        verified_only=True
-    )
-
-    print("Development pages:", len(development_pages))
-    print("Verified pages:", len(verified_pages))
-
-    print("\nCreating semantic parent chunks...")
-
-    development_parents = chunk_dataset(
-        development_pages
-    )
-
-    verified_parents = chunk_dataset(
-        verified_pages
-    )
-
-    print("\nCreating token-aware embedding chunks...")
-
-    development_children = create_embedding_chunks(
-        development_parents
-    )
-
-    verified_children = create_embedding_chunks(
-        verified_parents
-    )
-
-    print("\nValidating development chunks...")
-
-    development_report = validate_chunks(
-        development_parents,
-        development_children,
-    )
-
-    print("Validating verified chunks...")
-
-    verified_report = validate_chunks(
-        verified_parents,
-        verified_children,
-        verified_only=True,
-    )
-
-    development_ids = {
-        chunk["chunk_id"]
-        for chunk in development_children
-    }
-
-    verified_ids = {
-        chunk["chunk_id"]
-        for chunk in verified_children
-    }
-
-    if not verified_ids.issubset(development_ids):
-        raise RuntimeError(
-            "Verified chunks are not a development subset"
-        )
-
-    save_json(
-        "unified_development_chunks.json",
-        development_parents,
-    )
-
-    save_json(
-        "unified_verified_chunks.json",
-        verified_parents,
-    )
-
-    save_json(
-        "unified_development_embedding_chunks.json",
-        development_children,
-    )
-
-    save_json(
-        "unified_verified_embedding_chunks.json",
-        verified_children,
-    )
-
-    report = {
-        "status": "success",
-
-        "development_pages": len(development_pages),
-
-        "verified_pages": len(verified_pages),
-
-        "development": development_report,
-
-        "verified": verified_report,
-
-        "verified_subset_check": "passed",
-
-        "processing_time_seconds": round(
-            time.perf_counter() - started_at,
-            4,
-        ),
-    }
-
-    save_json(
-        "unified_chunking_report.json",
-        report,
-    )
-
-    print("\n" + "=" * 70)
-    print("UNIFIED CHUNKING SUMMARY")
-    print("=" * 70)
-
-    print(
-        json.dumps(
-            report,
-            ensure_ascii=False,
-            indent=4,
-        )
-    )
+    pages = load_unified_dataset(verified_only=False)
+    reviewed = load_unified_dataset(verified_only=True)
+    parents = chunk_dataset(pages)
+    children = create_embedding_chunks(parents)
+    report = validate_chunks(parents, children)
+    expected = {(p["source"], p["pdf_page"]) for p in reviewed}
+    actual = {(c["metadata"]["source"], c["metadata"]["pdf_page"]) for c in children if c["metadata"].get("accuracy_verified") is True}
+    if actual != expected:
+        raise RuntimeError("Verified page coverage mismatch")
+    PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
+    save_json("unified_curriculum_chunks.json", parents)
+    save_json("unified_curriculum_embedding_chunks.json", children)
+    report.update(status="success", total_pages=len(pages), verified_pages=len(reviewed), verified_vectors=sum(c["metadata"].get("accuracy_verified") is True for c in children), processing_time_seconds=round(time.perf_counter()-started_at, 4))
+    save_json("unified_chunking_report.json", report)
+    print(json.dumps(report, ensure_ascii=False, indent=4))
 
 
 if __name__ == "__main__":

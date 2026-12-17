@@ -289,9 +289,9 @@ def run_evaluation(verified_only):
     dataset = load_dataset()
 
     mode = (
-        "VERIFIED"
+        "REVIEWED_METADATA_FILTER"
         if verified_only
-        else "DEVELOPMENT"
+        else "FULL_CURRICULUM"
     )
 
     print("\n" + "=" * 65)
@@ -371,8 +371,8 @@ def main():
     report = {
         "top_k": TOP_K,
         "candidate_k": CANDIDATE_K,
-        "development": development,
-        "verified": verified,
+        "full_curriculum": development,
+        "reviewed_metadata_filter": verified,
         "total_processing_seconds": round(
             time.perf_counter() - started_at,
             4,
@@ -397,7 +397,7 @@ def main():
     print("FINAL RETRIEVAL EVALUATION SUMMARY")
     print("=" * 65)
 
-    print("\nDevelopment collection:")
+    print("\nFull curriculum:")
 
     print(
         json.dumps(
@@ -407,7 +407,7 @@ def main():
         )
     )
 
-    print("\nVerified collection:")
+    print("\nReviewed metadata filter:")
 
     print(
         json.dumps(

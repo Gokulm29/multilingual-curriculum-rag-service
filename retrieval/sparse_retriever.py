@@ -7,7 +7,7 @@ from rank_bm25 import BM25Okapi
 
 from retrieval.vector_store import (
     get_qdrant_client,
-    VERIFIED_COLLECTION,
+    CURRICULUM_COLLECTION,
 )
 
 
@@ -105,7 +105,7 @@ def filter_documents(
     subject=None,
     medium=None,
     chapter=None,
-    verified_only=True,
+    verified_only=False,
 ):
 
     filtered = []
@@ -146,12 +146,12 @@ def filter_documents(
 
 def sparse_search(
     query,
-    collection_name=VERIFIED_COLLECTION,
+    collection_name=CURRICULUM_COLLECTION,
     top_k=10,
     subject=None,
     medium=None,
     chapter=None,
-    verified_only=True,
+    verified_only=False,
 ):
 
     if top_k < 1:

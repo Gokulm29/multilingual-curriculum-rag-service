@@ -12,8 +12,7 @@ from retrieval.sparse_retriever import (
 )
 
 from retrieval.vector_store import (
-    DEVELOPMENT_COLLECTION,
-    VERIFIED_COLLECTION,
+    CURRICULUM_COLLECTION,
 )
 
 
@@ -211,7 +210,7 @@ def main():
 
         response = hybrid_search(
             query=test["query"],
-            collection_name=DEVELOPMENT_COLLECTION,
+            collection_name=CURRICULUM_COLLECTION,
             subject=test["subject"],
             medium=test["medium"],
             verified_only=False,
@@ -235,7 +234,7 @@ def main():
 
     verified_response = hybrid_search(
         query="Why was the seagull afraid?",
-        collection_name=VERIFIED_COLLECTION,
+        collection_name=CURRICULUM_COLLECTION,
         subject="english",
         verified_only=True,
         candidate_k=10,
@@ -252,28 +251,27 @@ def main():
         **verified_response,
     })
 
-    empty_response = hybrid_search(
+    math_response = hybrid_search(
         query="கார்டீசியன் பெருக்கல் என்றால் என்ன?",
-        collection_name=VERIFIED_COLLECTION,
+        collection_name=CURRICULUM_COLLECTION,
         subject="mathematics",
         verified_only=True,
         candidate_k=10,
         top_k=3,
     )
 
-    assert not empty_response["results"], (
-        "Unexpected verified mathematics content"
-    )
+    validate_filters(math_response)
+    assert math_response["results"], "Expected reviewed mathematics content"
 
     print(
         "\nVerified mathematics results:",
-        empty_response["returned_results"],
+        math_response["returned_results"],
     )
 
     report.append({
-        "test_name": "Verified mathematics isolation",
+        "test_name": "Reviewed mathematics filter",
         "filter_validation": "passed",
-        **empty_response,
+        **math_response,
     })
 
     output_path = (

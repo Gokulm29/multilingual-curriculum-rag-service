@@ -100,115 +100,17 @@ def main():
     print("CURRICULUM RAG - SEMANTIC CHUNKING")
     print("=" * 65)
 
-    development_pages = load_dataset(
-        verified_only=False
-    )
-
-    verified_pages = load_dataset(
-        verified_only=True
-    )
-
-    development_chunks = chunk_dataset(
-        development_pages
-    )
-
-    verified_chunks = chunk_dataset(
-        verified_pages
-    )
-
-    development_report = summarize_chunks(
-        development_chunks
-    )
-
-    verified_report = summarize_chunks(
-        verified_chunks
-    )
-
-    for report in [
-        development_report,
-        verified_report,
-    ]:
-
-        if (
-            report["unique_chunk_ids"]
-            != report["total_chunks"]
-        ):
-            raise ValueError(
-                "Duplicate chunk IDs detected"
-            )
-
-        if report["empty_chunks"]:
-            raise ValueError(
-                "Empty chunks detected"
-            )
-
-    if any(
-        not chunk["metadata"]["ready_for_indexing"]
-        for chunk in verified_chunks
-    ):
-        raise ValueError(
-            "Unverified chunk in verified dataset"
-        )
-
-    development_path = save_json(
-        "development_chunks.json",
-        development_chunks,
-    )
-
-    verified_path = save_json(
-        "verified_chunks.json",
-        verified_chunks,
-    )
-
-    report = {
-        "development_pages": len(
-            development_pages
-        ),
-        "verified_pages": len(
-            verified_pages
-        ),
-        "development_dataset": development_report,
-        "verified_dataset": verified_report,
-        "processing_time_seconds": round(
-            time.perf_counter() - started_at,
-            3,
-        ),
-    }
-
-    report_path = save_json(
-        "chunking_report.json",
-        report,
-    )
-
-    print("\nCHUNKING SUMMARY")
-
-    print(
-        json.dumps(
-            report,
-            ensure_ascii=False,
-            indent=4,
-        )
-    )
-
-    if development_chunks:
-
-        sample = development_chunks[0]
-
-        print("\n" + "=" * 65)
-        print("SAMPLE CHUNK")
-        print("=" * 65)
-
-        print(
-            json.dumps(
-                sample,
-                ensure_ascii=False,
-                indent=4,
-            )
-        )
-
-    print("\nDevelopment chunks:", development_path)
-    print("Verified chunks:", verified_path)
-    print("Chunking report:", report_path)
+    pages = load_dataset(verified_only=False)
+    chunks = chunk_dataset(pages)
+    report = summarize_chunks(chunks)
+    if not chunks or report["empty_chunks"] or report["unique_chunk_ids"] != len(chunks):
+        raise ValueError("Invalid chunk dataset")
+    report["total_pages"] = len(pages)
+    report["verified_pages"] = sum(p.get("accuracy_verified") is True for p in pages)
+    report["processing_time_seconds"] = round(time.perf_counter() - started_at, 3)
+    save_json("curriculum_chunks.json", chunks)
+    save_json("chunking_report.json", report)
+    print(json.dumps(report, ensure_ascii=False, indent=4))
 
 
 if __name__ == "__main__":

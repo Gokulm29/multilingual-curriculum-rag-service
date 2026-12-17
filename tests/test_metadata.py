@@ -3,7 +3,7 @@ import json
 import sys
 from collections import Counter
 
-from ingestion.metadata import load_dataset
+from ingestion.unified_metadata import load_unified_dataset as load_dataset
 
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -24,17 +24,17 @@ def main():
     )
 
     print(
-        "\nDevelopment dataset:",
+        "\nFull curriculum dataset:",
         len(development_pages),
     )
 
     print(
-        "Verified dataset:",
+        "Reviewed subset:",
         len(verified_pages),
     )
 
     print(
-        "Pending or rejected pages:",
+        "Indexed pages not manually verified:",
         len(development_pages) - len(verified_pages),
     )
 
@@ -58,6 +58,13 @@ def main():
                 for page in development_pages
             )
         )
+    )
+
+    assert development_pages, "Empty curriculum dataset"
+    assert verified_pages, "Missing reviewed pages"
+    assert all(page.get("accuracy_verified") is True for page in verified_pages)
+    assert {page["page_id"] for page in verified_pages}.issubset(
+        {page["page_id"] for page in development_pages}
     )
 
     if verified_pages:

@@ -19,14 +19,9 @@ QDRANT_URL = os.getenv(
     "http://localhost:6335",
 )
 
-DEVELOPMENT_COLLECTION = os.getenv(
-    "QDRANT_DEVELOPMENT_COLLECTION",
-    "curriculum_development",
-)
-
-VERIFIED_COLLECTION = os.getenv(
-    "QDRANT_VERIFIED_COLLECTION",
-    "curriculum_verified",
+CURRICULUM_COLLECTION = os.getenv(
+    "QDRANT_COLLECTION",
+    "curriculum_active",
 )
 
 UPSERT_BATCH_SIZE = 16
@@ -117,21 +112,6 @@ def index_chunks(collection_name, chunks):
 
     if not chunks:
         raise ValueError("No chunks to index")
-
-    if collection_name == VERIFIED_COLLECTION:
-
-        for chunk in chunks:
-
-            metadata = chunk["metadata"]
-
-            if (
-                metadata.get("accuracy_verified") is not True
-                or metadata.get("ready_for_indexing") is not True
-            ):
-                raise ValueError(
-                    "Unverified content cannot enter "
-                    "the verified collection"
-                )
 
     create_collection(collection_name)
 
@@ -242,12 +222,12 @@ def build_filter(
 
 def dense_search(
     query,
-    collection_name=VERIFIED_COLLECTION,
+    collection_name=CURRICULUM_COLLECTION,
     top_k=5,
     subject=None,
     medium=None,
     chapter=None,
-    verified_only=True,
+    verified_only=False,
 ):
 
     if top_k < 1:

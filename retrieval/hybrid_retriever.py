@@ -3,7 +3,7 @@ import time
 
 from retrieval.vector_store import (
     dense_search,
-    VERIFIED_COLLECTION,
+    CURRICULUM_COLLECTION,
 )
 
 from retrieval.sparse_retriever import (
@@ -83,13 +83,13 @@ def reciprocal_rank_fusion(
 
 def hybrid_search(
     query,
-    collection_name=VERIFIED_COLLECTION,
+    collection_name=CURRICULUM_COLLECTION,
     top_k=DEFAULT_TOP_K,
     candidate_k=DEFAULT_CANDIDATE_K,
     subject=None,
     medium=None,
     chapter=None,
-    verified_only=True,
+    verified_only=False,
 ):
 
     query = query.strip()

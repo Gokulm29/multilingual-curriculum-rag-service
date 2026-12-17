@@ -292,7 +292,7 @@ def main():
         **verified_response,
     })
 
-    empty_response = retrieve_context(
+    math_response = retrieve_context(
         query=(
             "கார்டீசியன் பெருக்கல் என்றால் என்ன?"
         ),
@@ -300,11 +300,12 @@ def main():
         verified_only=True,
     )
 
-    assert not empty_response["contexts"]
+    validate_response(math_response)
+    assert math_response["contexts"], "Expected reviewed mathematics context"
 
     report.append({
-        "test_name": "Verified maths isolation",
-        **empty_response,
+        "test_name": "Reviewed maths filter",
+        **math_response,
     })
 
     output_path = (

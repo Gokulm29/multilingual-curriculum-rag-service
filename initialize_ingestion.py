@@ -3,10 +3,8 @@ import hashlib
 import json
 from pathlib import Path
 
-from qdrant_client import models
 
 from ingestion.pipeline import SUBJECTS, DATA_DIR
-from retrieval.vector_store import get_qdrant_client
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -49,7 +47,6 @@ def calculate_source_hashes():
 
 def main():
 
-    client = get_qdrant_client()
 
     sources = calculate_source_hashes()
 
@@ -79,46 +76,6 @@ def main():
                 "Source confirmation required"
             )
 
-    mapping = {
-        "curriculum_development_active":
-            "curriculum_development",
-
-        "curriculum_verified_active":
-            "curriculum_verified",
-    }
-
-    existing_aliases = {
-        item.alias_name
-        for item in client.get_aliases().aliases
-    }
-
-    operations = []
-
-    for alias, collection in mapping.items():
-
-        if alias in existing_aliases:
-            continue
-
-        if not client.collection_exists(collection):
-            raise RuntimeError(
-                f"Collection missing: {collection}"
-            )
-
-        operations.append(
-            models.CreateAliasOperation(
-                create_alias=models.CreateAlias(
-                    collection_name=collection,
-                    alias_name=alias,
-                )
-            )
-        )
-
-    if operations:
-
-        client.update_collection_aliases(
-            change_aliases_operations=operations
-        )
-
     MANIFEST_PATH.parent.mkdir(
         parents=True,
         exist_ok=True,
@@ -130,15 +87,7 @@ def main():
     )
 
     print("Source fingerprints saved.")
-    print("Qdrant aliases ready.")
-
-    for item in client.get_aliases().aliases:
-
-        print(
-            item.alias_name,
-            "->",
-            item.collection_name,
-        )
+    print("Run bootstrap.py to initialize the curriculum collection.")
 
 
 if __name__ == "__main__":

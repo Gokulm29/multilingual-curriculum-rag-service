@@ -152,8 +152,10 @@ def validate_citations(answer, sources):
 
         if (
             not isinstance(source, dict)
-            or source.get("accuracy_verified")
-            is not True
+            or type(source.get("accuracy_verified")) is not bool
+            or not source.get("source")
+            or type(source.get("pdf_page")) is not int
+            or source["pdf_page"] <= 0
             or not source.get("chapter")
             or type(source.get("printed_page")) is not int
             or source["printed_page"] <= 0
@@ -161,7 +163,7 @@ def validate_citations(answer, sources):
 
             return {
                 "valid": False,
-                "reason": "unverified_citation",
+                "reason": "invalid_citation_metadata",
                 "citations": [],
             }
 

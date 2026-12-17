@@ -130,56 +130,14 @@ def main():
     print("TOKEN-AWARE PARENT-CHILD CHUNKING")
     print("=" * 65)
 
-    development_parents = load_json(
-        "development_chunks.json"
-    )
-
-    verified_parents = load_json(
-        "verified_chunks.json"
-    )
-
-    development_children = create_embedding_chunks(
-        development_parents
-    )
-
-    verified_children = create_embedding_chunks(
-        verified_parents
-    )
-
-    validate(
-        development_parents,
-        development_children,
-    )
-
-    validate(
-        verified_parents,
-        verified_children,
-    )
-
+    parents = load_json("curriculum_chunks.json")
+    children = create_embedding_chunks(parents)
+    validate(parents, children)
     report = {
-        "development_dataset": summarize(
-            development_parents,
-            development_children,
-        ),
-        "verified_dataset": summarize(
-            verified_parents,
-            verified_children,
-        ),
-        "processing_time_seconds": round(
-            time.perf_counter() - started_at,
-            3,
-        ),
+        "curriculum_dataset": summarize(parents, children),
+        "processing_time_seconds": round(time.perf_counter() - started_at, 3),
     }
-
-    save_json(
-        "development_embedding_chunks.json",
-        development_children,
-    )
-
-    save_json(
-        "verified_embedding_chunks.json",
-        verified_children,
-    )
+    save_json("curriculum_embedding_chunks.json", children)
 
     save_json(
         "token_chunking_report.json",

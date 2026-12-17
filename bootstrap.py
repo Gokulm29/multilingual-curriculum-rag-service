@@ -1,4 +1,5 @@
 
+import os
 import json
 import logging
 import time
@@ -14,8 +15,7 @@ from retrieval.vector_store import (
     get_qdrant_client,
     create_collection,
     get_collection_count,
-    DEVELOPMENT_COLLECTION,
-    VERIFIED_COLLECTION,
+    CURRICULUM_COLLECTION,
 )
 
 from api.ingestion_service import (
@@ -119,62 +119,29 @@ def validate_inputs():
 
 
 def initialize_aliases(client):
-
     aliases = get_alias_mapping()
+    alias = CURRICULUM_COLLECTION
+    if alias in aliases:
+        logger.info("Preserving existing alias: %s", alias)
+        return
+    if client.collection_exists(alias):
+        raise RuntimeError(f"Collection name conflicts with alias: {alias}")
 
-    mapping = {
-        DEVELOPMENT_COLLECTION:
-            "curriculum_bootstrap_development",
-
-        VERIFIED_COLLECTION:
-            "curriculum_bootstrap_verified",
-    }
-
-    operations = []
-
-    for alias, collection in mapping.items():
-
-        if alias in aliases:
-            logger.info(
-                "Preserving existing alias: %s",
-                alias,
-            )
-            continue
-
-        if client.collection_exists(alias):
-            raise RuntimeError(
-                f"Collection name conflicts with alias: {alias}"
-            )
-
-        if not client.collection_exists(collection):
-            create_collection(collection)
-
-        if get_collection_count(collection) != 0:
-            raise RuntimeError(
-                f"Bootstrap collection is not empty: {collection}"
-            )
-
-        operations.append(
-            models.CreateAliasOperation(
-                create_alias=models.CreateAlias(
-                    alias_name=alias,
-                    collection_name=collection,
-                )
-            )
-        )
-
-    if operations:
-        client.update_collection_aliases(
-            change_aliases_operations=operations
-        )
-
-    current = get_alias_mapping()
-
-    for alias in mapping:
-        if alias not in current:
-            raise RuntimeError(
-                f"Alias initialization failed: {alias}"
-            )
+    # Reuse the existing full dataset without copying or re-embedding vectors.
+    legacy_alias = os.getenv("QDRANT_DEVELOPMENT_COLLECTION", "curriculum_development_active")
+    target = aliases.get(legacy_alias)
+    if target and get_collection_count(target) > 0:
+        logger.info("Reusing existing full dataset: %s", target)
+    else:
+        target = "curriculum_bootstrap_data"
+        create_collection(target)
+        if get_collection_count(target) != 0:
+            raise RuntimeError("Bootstrap collection is not empty")
+    client.update_collection_aliases(change_aliases_operations=[
+        models.CreateAliasOperation(create_alias=models.CreateAlias(collection_name=target, alias_name=alias))
+    ])
+    if get_alias_mapping().get(alias) != target:
+        raise RuntimeError("Alias initialization failed")
 
 
 def main():
@@ -187,22 +154,9 @@ def main():
 
     initialize_aliases(client)
 
-    development_count = get_collection_count(
-        DEVELOPMENT_COLLECTION
-    )
-
-    verified_count = get_collection_count(
-        VERIFIED_COLLECTION
-    )
-
-    if development_count > 0 and verified_count > 0:
-
-        result = {
-            "status": "already_initialized",
-            "development_vectors": development_count,
-            "verified_vectors": verified_count,
-        }
-
+    total_count = get_collection_count(CURRICULUM_COLLECTION)
+    if total_count > 0:
+        result = {"status": "already_initialized", "total_vectors": total_count}
     else:
 
         logger.info("Starting initial ingestion")

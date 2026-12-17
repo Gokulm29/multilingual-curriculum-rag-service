@@ -388,17 +388,8 @@ with st.sidebar:
             else "Qdrant: Unavailable"
         )
 
-        if "verified_vectors" in health:
-            st.write(
-                "Verified vectors:",
-                health["verified_vectors"],
-            )
-
-        if "development_vectors" in health:
-            st.write(
-                "Development vectors:",
-                health["development_vectors"],
-            )
+        if "total_vectors" in health:
+            st.write("Total vectors:", health["total_vectors"])
 
         st.write(
             "Generation:",
@@ -628,7 +619,7 @@ def render_assistant(result):
     status = result.get("status")
 
     if status == "refused":
-        st.warning("Insufficient verified textbook evidence")
+        st.warning("Insufficient reliable textbook evidence")
 
     elif status == "blocked":
         st.warning("Generation blocked by configuration")

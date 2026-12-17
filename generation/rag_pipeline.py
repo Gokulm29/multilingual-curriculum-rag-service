@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 
 REFUSAL_MESSAGES = {
     "english": (
-        "I could not find sufficient verified "
+        "I could not find sufficient reliable "
         "information in the supplied Class 10 "
         "textbooks to answer this question."
     ),
@@ -48,12 +48,12 @@ REFUSAL_MESSAGES = {
         "இந்தக் கேள்விக்குப் பதிலளிக்க "
         "வழங்கப்பட்ட பத்தாம் வகுப்புப் "
         "பாடப்புத்தகங்களில் போதுமான "
-        "சரிபார்க்கப்பட்ட தகவல்கள் கிடைக்கவில்லை."
+        "நம்பகமான தகவல்கள் கிடைக்கவில்லை."
     ),
     "tanglish": (
         "Indha kelvikku badhil solla "
         "kodukkappatta 10th textbook-la "
-        "pothumana verified information "
+        "pothumana reliable information "
         "kidaikkala."
     ),
 }
@@ -184,7 +184,7 @@ def answer_question(
         normalization_latency = round(time.perf_counter() - normalization_started, 4)
         generation_latency = normalization_latency
 
-    # Always use verified textbook content.
+    # Search the full eligible textbook collection.
     retrieval_started = time.perf_counter()
     try:
         retrieval = retrieve_context(
@@ -192,7 +192,7 @@ def answer_question(
             subject=subject,
             medium=medium,
             chapter=chapter,
-            verified_only=True,
+            verified_only=False,
             candidate_k=10,
             top_k=4,
         )
@@ -203,7 +203,7 @@ def answer_question(
 
         gate = validate_contexts(
             retrieval["contexts"],
-            verified_only=True,
+            verified_only=False,
         )
 
     except Exception as exc:
@@ -409,7 +409,7 @@ def answer_question(
 
                 last_reason = (
                     "insufficient_evidence: reconsider all "
-                    "provided verified passages. Interpret "
+                    "provided textbook passages. Interpret "
                     "the question across English, Tamil and "
                     "romanized Tamil when necessary. Evidence "
                     "may appear in any source, not only the "

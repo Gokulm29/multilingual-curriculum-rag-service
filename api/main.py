@@ -39,8 +39,7 @@ from api.ingestion_service import (
 from retrieval.vector_store import (
     get_qdrant_client,
     get_collection_count,
-    DEVELOPMENT_COLLECTION,
-    VERIFIED_COLLECTION,
+    CURRICULUM_COLLECTION,
 )
 
 from generation.rag_pipeline import (
@@ -197,18 +196,7 @@ def check_qdrant():
 
     client.get_collections()
 
-    return {
-        "development_vectors": (
-            get_collection_count(
-                DEVELOPMENT_COLLECTION
-            )
-        ),
-        "verified_vectors": (
-            get_collection_count(
-                VERIFIED_COLLECTION
-            )
-        ),
-    }
+    return {"total_vectors": get_collection_count(CURRICULUM_COLLECTION)}
 
 
 @app.get(
@@ -228,12 +216,7 @@ async def health(request: Request):
             service=SERVICE_NAME,
             version=SERVICE_VERSION,
             qdrant_connected=True,
-            development_vectors=counts[
-                "development_vectors"
-            ],
-            verified_vectors=counts[
-                "verified_vectors"
-            ],
+            total_vectors=counts["total_vectors"],
             external_inference_enabled=(
                 external_inference_allowed()
             ),
@@ -377,7 +360,7 @@ async def chat(
     "/ingest",
     response_model=IngestResponse,
     tags=["Ingestion"],
-    summary="Rebuild curriculum vector indexes",
+    summary="Rebuild curriculum vector index",
 )
 async def ingest(
     request: Request,

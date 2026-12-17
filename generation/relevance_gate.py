@@ -53,19 +53,20 @@ def validate_contexts(
         if not context.get("text", "").strip():
             continue
 
-        if verified_only:
-
-            if (
-                metadata.get("accuracy_verified")
-                is not True
-            ):
-                continue
-
-            if not metadata.get("chapter"):
-                continue
-
-            if not metadata.get("printed_page"):
-                continue
+        if not isinstance(metadata, dict):
+            continue
+        if not metadata.get("source") or not metadata.get("chapter"):
+            continue
+        if any(type(metadata.get(k)) is not int or metadata[k] <= 0
+               for k in ("printed_page", "pdf_page")):
+            continue
+        reviewed = metadata.get("accuracy_verified") is True
+        if not reviewed and (verified_only or
+                metadata.get("verification_status") != "automatic_checks_only"):
+            continue
+        if any((ord(c) < 32 and c not in "\n\r\t") or c == "\ufffd"
+               or 0xE000 <= ord(c) <= 0xF8FF for c in context["text"]):
+            continue
 
         accepted_contexts.append(
             context

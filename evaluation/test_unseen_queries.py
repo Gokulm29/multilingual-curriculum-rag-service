@@ -106,7 +106,7 @@ def main():
     print("=" * 65)
 
     print("Threshold:", MIN_RELEVANCE_SCORE)
-    print("Collection: DEVELOPMENT")
+    print("Collection: curriculum_active (full curriculum)")
     print("Total queries:", len(TEST_CASES))
 
     for case in TEST_CASES:
@@ -234,7 +234,7 @@ def main():
     }
 
     report = {
-        "collection": "development",
+        "collection": "curriculum_active",
         "reference_status": "provisional",
         "summary": summary,
         "results": results,
